@@ -1,6 +1,6 @@
 # ML Skills
 
-Refined, consolidated ML/AI skills for AI coding agents. Built by merging and improving a set of 28 original skills down to a focused collection of ~16.
+Refined, consolidated ML/AI skills for AI coding agents. Built by merging and improving a set of 28 original skills down to a focused collection of 19.
 
 ## Philosophy
 
@@ -37,7 +37,7 @@ Refined, consolidated ML/AI skills for AI coding agents. Built by merging and im
 | `ml-testing` / `llm-evaluation` | Trad ML testing vs LLM eval — different concerns |
 | `model-serving` / `llm-deployment` | Traditional ML serving vs LLM-specific serving (vLLM, TGI) |
 
-## Final Skill Set (16 skills)
+## Final Skill Set (19 skills)
 
 ### LLM (8)
 - `llm-agents` — Agent architectures, tool use, multi-agent systems
@@ -49,7 +49,7 @@ Refined, consolidated ML/AI skills for AI coding agents. Built by merging and im
 - `llm-prompt-engineering` — Prompt design, versioning, optimization
 - `llm-rag` — RAG pipelines, chunking, vector stores
 
-### ML Platform (5)
+### ML Platform (6)
 - `cost-optimization` — GPU + LLM API cost optimization
 - `ml-cicd` — CI/CD, model registry, deployment pipelines
 - `ml-pipelines` — Orchestration (Airflow, Kubeflow) + experiment tracking
