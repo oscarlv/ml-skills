@@ -1,48 +1,19 @@
 # ML Skills
 
-Refined, consolidated ML/AI skills for AI coding agents. Built by merging and improving a set of 28 original skills down to a focused collection of 19.
+Refined ML/AI skills for AI coding agents. 19 focused skills covering the full ML lifecycle — from data pipelines to LLM deployment to production monitoring.
 
 ## Philosophy
 
 - **Less is more.** Every skill's description costs context tokens on every request. Fewer, sharper skills beat many overlapping ones.
-- **Clear boundaries.** Each skill has a distinct domain with minimal overlap. Trigger descriptions are precise so the agent knows exactly when to load each one.
+- **Clear boundaries.** Each skill has a distinct domain with minimal overlap. Trigger descriptions include explicit boundary clauses so the agent knows exactly when to load each one — and when to route elsewhere.
 - **Production-tested.** Content is drawn from real-world ML engineering practice, not theory.
 
-## Consolidation Plan
-
-### Merged skills
-
-| Before | After | Reason |
-|---|---|---|
-| `model-monitoring` + `model-drift-detection` | `model-monitoring` | Drift detection is a subset of monitoring |
-| `ml-cost-optimization` + `llm-cost-optimization` | `cost-optimization` | One for GPU/infra, one for API — same concern |
-| `model-observability` + `llm-observability` | `observability` | Two flavors of the same discipline |
-| `ml-cicd` + `model-registry` | `ml-cicd` | Registry is part of the deployment pipeline |
-| `llm-fine-tuning` + `llm-distillation` | `llm-fine-tuning` | Distillation is a fine-tuning technique |
-| `ml-pipeline-orchestration` + `ml-experiment-tracking` | `ml-pipelines` | Both manage ML workflows |
-| `data-ingestion` + `data-validation` | `data-pipelines` | Both about data pipelines |
-| `feature-engineering` + `feature-store` | `features` | Both about features |
-
-### Dropped skills
-
-| Skill | Reason |
-|---|---|
-| `ml-solution-design` | Consulting/engagement framework, not a technical skill |
-
-### Kept separate (distinct concerns)
-
-| Skills | Why separate |
-|---|---|
-| `ml-security` / `llm-guardrails` | Infra security vs output safety — different concerns |
-| `ml-testing` / `llm-evaluation` | Trad ML testing vs LLM eval — different concerns |
-| `model-serving` / `llm-deployment` | Traditional ML serving vs LLM-specific serving (vLLM, TGI) |
-
-## Final Skill Set (19 skills)
+## Skills (19)
 
 ### LLM (8)
 - `llm-agents` — Agent architectures, tool use, multi-agent systems
 - `llm-data` — Training data preparation, fine-tuning datasets
-- `llm-deployment` — vLLM, TGI, quantization, LLM serving
+- `llm-deployment` — vLLM, SGLang, quantization, LLM serving
 - `llm-evaluation` — Metrics, benchmarks, LLM-as-judge
 - `llm-fine-tuning` — LoRA, QLoRA, RLHF, distillation
 - `llm-guardrails` — Safety, content filtering, jailbreak prevention
@@ -71,17 +42,19 @@ Refined, consolidated ML/AI skills for AI coding agents. Built by merging and im
 ```
 ml-skills/
 ├── README.md           # This file
-├── skills/             # Refined skills (the output)
-│   ├── llm-agents/
-│   │   └── SKILL.md
-│   ├── llm-data/
-│   │   └── SKILL.md
-│   └── ...
-└── _source/            # Original 28 skills (reference only, not distributed)
-    ├── llm-rag/
-    ├── model-monitoring/
+└── skills/             # The 19 skills
+    ├── llm-agents/
+    │   ├── SKILL.md
+    │   ├── references/
+    │   └── scripts/
+    ├── llm-data/
     └── ...
 ```
+
+Each skill follows the same structure:
+- `SKILL.md` — YAML frontmatter (name, description with boundary clauses) + skill content
+- `references/` — Deep-dive reference material
+- `scripts/` — Working code examples
 
 ## License
 
