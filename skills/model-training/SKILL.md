@@ -6,7 +6,7 @@ description: >
   schedules, early stopping, Optuna/Ray Tune hyperparameter tuning, distributed training (DDP, FSDP, DeepSpeed),
   GPU memory optimization (gradient accumulation, gradient checkpointing), cross-validation, and SageMaker SDK v3
   ModelTrainer. Use when training classical or deep-learning models, tuning hyperparameters, or scaling training
-  across multiple GPUs.
+  across multiple GPUs; for LLM PEFT/LoRA/QLoRA, DPO, and distillation use `llm-fine-tuning`.
 ---
 
 # Model Training
@@ -23,7 +23,7 @@ Build reproducible, config-driven, GPU-efficient training pipelines across PyTor
 
 ## 1. Config-Driven Training Structure
 
-Keep every hyperparameter, path, seed, and tracking URI in YAML—never hardcode training knobs. Follow the artifact output layout expected by downstream stages (`model.joblib` + `training_report.json` with flat metric names; see `ml-cicd/references/ARTIFACT_CONTRACT.md`).
+Keep every hyperparameter, path, seed, and tracking URI in YAML—never hardcode training knobs. Follow the artifact output layout expected by downstream stages (`model.joblib` + `training_report.json` with flat metric names; see `skills/ml-cicd/references/ARTIFACT_CONTRACT.md`).
 
 ```yaml
 experiment: { name: "product-classifier-v2", seed: 42, tracking_uri: "http://mlflow:5000" }
@@ -162,7 +162,7 @@ Use **FSDP** or **DeepSpeed ZeRO-3** when model weights, gradients, and optimize
 ```python
 from transformers import AutoModelForSequenceClassification, TrainingArguments, Trainer
 
-model = AutoModelForSequenceClassification.from_pretrained("bert-base-uncased", num_labels=2)
+model = AutoModelForSequenceClassification.from_pretrained("answerdotai/ModernBERT-base", num_labels=2)
 args = TrainingArguments(
     output_dir="./results",
     num_train_epochs=3,

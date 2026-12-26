@@ -250,7 +250,7 @@ trainer.train(input_data_config=[...])
 ```
 
 For simple artifact workflows, plain boto3 + packaging the trained model as
-`model.tar.gz` on S3 (validated pattern — see model-registry / model-serving skills)
+`model.tar.gz` on S3 (validated pattern — see ml-cicd / model-serving skills)
 avoids the SDK dependency entirely. Managed Spot Training gives up to ~90% savings
 with automatic checkpoint/resume via the `checkpoint_s3_uri` config.
 

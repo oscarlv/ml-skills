@@ -5,7 +5,8 @@ description: >
   (Parquet, CSV, Avro, PostgreSQL, Kafka), incremental watermarks, Delta Lake and Iceberg, DVC/LakeFS versioning,
   retries and dead letter queues, plus Great Expectations 1.x, Pandera 0.20+, data profiling, YAML data contracts,
   schema evolution checks, and CI/CD data gates. Use when connecting ML systems to data sources, building lake
-  ingestion, versioning datasets, enforcing data contracts, or gating pipelines on data quality.
+  ingestion, versioning datasets, enforcing data contracts, or gating pipelines on data quality; for pytest
+  model/behavioral test suites use `ml-testing`, and for git-triggered CI/CD workflows use `ml-cicd`.
 ---
 
 # Data Pipelines: Ingestion & Validation
@@ -160,10 +161,14 @@ branch.merge_into(repo.branch("main"))
 ## 4. Retries & Dead Letter Queues
 
 ```python
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wait_exponential
 
 
-@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=4, max=60))
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=4, max=60),
+    retry=retry_if_not_exception_type(ValidationError),  # don't retry deterministic validation failures
+)
 def ingest_with_retry(source_config):
     data = extract(source_config)
     try:
@@ -243,6 +248,8 @@ ProfileReport(df, title="Training Data Profile", minimal=True).to_file("data_pro
 ```
 
 ## 6. Data Contracts & Schema Evolution
+
+> **Schema note:** The inline YAML below nests fields under `contract:` (matching `enforce_contract()`), whereas `scripts/data_contract.py` expects flat top-level keys (`name`, `version`, `owner`, `columns`, `volume_min_rows`). Generate starter contracts for the CLI with `python scripts/data_contract.py --action generate`.
 
 ```yaml
 # data_contract.yaml

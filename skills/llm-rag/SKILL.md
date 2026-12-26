@@ -36,9 +36,7 @@ refresh. For large-scale corpus cleaning, deduplication, and PII removal, use `l
 
 ```python
 from datetime import datetime, timezone
-from langchain_community.document_loaders import (
-    CSVLoader, PyPDFLoader, TextLoader, UnstructuredHTMLLoader,
-)
+from langchain_community.document_loaders import CSVLoader, PyPDFLoader, TextLoader
 
 loaders = [
     PyPDFLoader("docs/manual.pdf"),
@@ -69,16 +67,15 @@ splitter = RecursiveCharacterTextSplitter(
 )
 chunks = splitter.split_documents(documents)
 
-# Optional: semantic chunking for dense/technical prose
-from langchain_experimental.text_splitter import SemanticChunker
-from langchain_openai import OpenAIEmbeddings
+# Structure-aware splitting for Markdown/technical docs (LangChain 1.x compatible;
+# avoids unmaintained langchain_experimental.text_splitter.SemanticChunker)
+from langchain_text_splitters import MarkdownHeaderTextSplitter
 
-semantic_splitter = SemanticChunker(
-    OpenAIEmbeddings(model="text-embedding-3-small"),
-    breakpoint_threshold_type="percentile",
-    breakpoint_threshold_amount=95,
+md_splitter = MarkdownHeaderTextSplitter(
+    headers_to_split_on=[("#", "h1"), ("##", "h2"), ("###", "h3")]
 )
-semantic_chunks = semantic_splitter.split_documents(documents)
+header_chunks = [c for d in documents for c in md_splitter.split_text(d.page_content)]
+chunks = splitter.split_documents(header_chunks) if header_chunks else chunks
 ```
 
 | Strategy | Best For | Typical Size / Overlap |
@@ -93,14 +90,14 @@ semantic_chunks = semantic_splitter.split_documents(documents)
 
 ```python
 from langchain_chroma import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import OpenAIEmbeddings
-from sentence_transformers import SentenceTransformer
 
 # API embeddings (fast, low cost)
 embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
 
-# Local/private alternative
-local_embeddings = SentenceTransformer("BAAI/bge-small-en-v1.5")
+# Local/private alternative (LangChain Embeddings interface — drop-in for Chroma)
+local_embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
 
 vectorstore = Chroma.from_documents(
     documents=chunks,
@@ -122,20 +119,28 @@ Combine semantic vector search with BM25 lexical matching via Reciprocal Rank Fu
 exact identifiers, acronyms, and legal/product terms are not missed.
 
 ```python
-from langchain.retrievers import EnsembleRetriever
 from langchain_community.retrievers import BM25Retriever
+from langchain_core.runnables import RunnableLambda
 
 bm25_retriever = BM25Retriever.from_documents(chunks)
 bm25_retriever.k = 5
 
 dense_retriever = vectorstore.as_retriever(search_kwargs={"k": 5})
 
-ensemble_retriever = EnsembleRetriever(
-    retrievers=[bm25_retriever, dense_retriever],
-    weights=[0.4, 0.6],  # Lower dense weight (0.3–0.5) for keyword-heavy domains
-)
+def hybrid_rrf(query: str, weights=(0.4, 0.6), rrf_k: int = 60, top_k: int = 5):
+    """Reciprocal Rank Fusion (LangChain 1.x compatible; replaces removed EnsembleRetriever)."""
+    ranked_lists = [bm25_retriever.invoke(query), dense_retriever.invoke(query)]
+    scores, docs_by_key = {}, {}
+    for docs, w in zip(ranked_lists, weights):
+        for rank, doc in enumerate(docs, start=1):
+            key = doc.page_content
+            docs_by_key[key] = doc
+            scores[key] = scores.get(key, 0.0) + w / (rrf_k + rank)
+    ordered = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    return [docs_by_key[k] for k, _ in ordered[:top_k]]
 
-results = ensemble_retriever.invoke("What is the return policy?")
+hybrid_retriever = RunnableLambda(hybrid_rrf)
+results = hybrid_retriever.invoke("What is the return policy?")
 ```
 
 ## 5. Reranking
@@ -184,7 +189,7 @@ def format_docs(docs):
     return "\n\n".join(doc.page_content for doc in docs)
 
 rag_chain = (
-    {"context": ensemble_retriever | format_docs, "question": RunnablePassthrough()}
+    {"context": hybrid_retriever | format_docs, "question": RunnablePassthrough()}
     | rag_prompt
     | llm
     | StrOutputParser()
@@ -199,18 +204,20 @@ and `llm-guardrails` for indirect prompt-injection defense.
 ## 7. Query Transformation
 
 ```python
-import json
+from pydantic import BaseModel, Field
+
+class ExpandedQueries(BaseModel):
+    queries: list[str] = Field(description="3 diverse search query variants")
 
 def transform_query(original_query, llm):
     # HyDE: embed a hypothetical passage matching target doc style
     hyde = llm.invoke(f"Write a short passage that would answer: {original_query}").content
 
-    # Multi-query: expand ambiguous queries into 3 variants
-    multi_prompt = (
-        f"Generate 3 different search queries for: {original_query}\n"
-        "Return as a JSON list of strings."
-    )
-    multi_query = json.loads(llm.invoke(multi_prompt).content)
+    # Multi-query: use structured output (avoids brittle json.loads on markdown fences)
+    structured_llm = llm.with_structured_output(ExpandedQueries)
+    multi_query = structured_llm.invoke(
+        f"Generate 3 different search queries for: {original_query}"
+    ).queries
 
     # Step-back: abstract overly narrow questions
     step_back = llm.invoke(

@@ -192,3 +192,55 @@ Things checked that are solid and require no changes.
 - **High-signal sections preserved in kept skills:** `llm-data` (on-policy DPO warning, Argilla 2.x API, trigram MinHash LSH fallback, 13-gram decontamination), `llm-deployment` §7 (live-verified SageMaker LMI gotchas), and `llm-evaluation` §6 (Negative Controls for scorer validation).
 - **File accounting & SKILL.md cross-links:** Every script and reference file from all 28 source skills is accounted for in `skills/` with zero missing or unreferenced scripts, and zero stale cross-skill names remain in any `skills/*/SKILL.md`.
 - **Dropping `ml-solution-design`:** Correct decision — consulting intake questionnaires belong outside a technical coding-skill set.
+
+---
+
+## Resolution
+
+All Critical (1–6) and Warning (1–6) items have been addressed on `main`.
+
+### Critical Fixes Applied
+1. **`observability` vs `model-monitoring` routing:** Qualified `model-monitoring` as traditional/classical ML monitoring, drift detection, and retraining triggers, and added symmetric mutual boundary clauses to both frontmatters (`model-monitoring` ↔ `observability`, plus `observability` → `cost-optimization`).
+2. **`cost-optimization` routing boundaries:** Added explicit frontmatter boundaries clarifying ownership of pricing, budgeting, ROI, GPU/model tier selection, spot resilience, and routing/caching/Batch API economics, routing live telemetry → `observability`, prompt authoring → `llm-prompt-engineering`, training loops → `model-training`, and serving stacks → `model-serving`.
+3. **`ml-testing` vs `data-pipelines` vs `ml-cicd` routing:** Removed `"data contracts"` from `ml-testing`'s frontmatter (routed to `data-pipelines`), distinguished pytest/behavioral suites (`ml-testing`) from git-triggered CI/CD and registry promotion (`ml-cicd`), and added reciprocal boundary clauses across all three.
+4. **`observability` §4 `FeedbackCollector.log_interaction()`:** Restored `log_interaction()` from `_source/llm-observability/SKILL.md` and split §4 into separate `4.1 Classic ML: Slice Analysis & Fairness Metrics` and `4.2 LLM: User Feedback Loop` subsections.
+5. **`ml-pipelines` dropped content:** Restored the `PipelineFailureRate` and `PipelineRunTooSlow` Prometheus alerting rules in §6 from `_source/ml-pipeline-orchestration/SKILL.md`, and restored basic manual MLflow run logging (`log_params`, stepped `log_metric`, `log_artifact`, tags) with a defined `study` object before the nested Optuna loop in §5.1.
+6. **`llm-rag` LangChain 1.x compatibility:** Replaced `langchain_experimental.text_splitter.SemanticChunker` with `MarkdownHeaderTextSplitter`, replaced `SentenceTransformer` passed to Chroma with `langchain_huggingface.HuggingFaceEmbeddings`, and replaced removed `langchain.retrievers.EnsembleRetriever` with a `RunnableLambda` Reciprocal Rank Fusion (`hybrid_rrf`) helper.
+
+### Warning Fixes Applied
+1. **Symmetric frontmatter boundaries:** Added reciprocal boundary clauses for `ml-security` ↔ `llm-guardrails` (and `observability`), `ml-testing` ↔ `llm-evaluation`, `model-training` ↔ `llm-fine-tuning`, and `ml-pipelines` ↔ `ml-cicd`.
+2. **Merge seams:**
+   - `ml-pipelines`: Wired `TriggerDagRunOperator` into the §3 DAG, removed the unused `PythonOperator` import from §3, added compact `Asset`/`ShortCircuitOperator` examples in §4, and added §5.2 showing MLflow `run_id`/`model_uri` passed across Airflow tasks via XCom.
+   - `observability`: Split §4 into independent classic-ML and LLM subsections and explicitly scoped §5 as LLM-only alerting rules pointing classical ML alerts to `model-monitoring`.
+   - `features`: Updated the Architecture diagram to show both feature engineering and the Feast feature store, removed unused `import numpy as np`, defined `user_source` (`FileSource`), restored the `value_type=ValueType.*` deprecation note, connected `get_historical_features()`/`get_online_features()` to the §3 `ColumnTransformer` pipeline, and explained/defaulted `PushSource`.
+3. **Content loss / bugs in merged skills:**
+   - `cost-optimization`: Restored `should_checkpoint()` in `SpotInstanceCheckpointer`, fixed `submit_batch()` to use `with open(path, "rb") as fh:`, updated `ModelRouter.MODELS["complex"]` from EOL `gpt-5` to `claude-sonnet-5`, and gated `GradScaler("cuda", enabled=not use_bf16)` so BF16 does not use loss scaling.
+   - `ml-cicd`: Restored `mlflow.register_model` + `update_model_version` for existing runs, `tf_model.save("saved_model/")`, `log_model_lineage()`, and `rollback_model()`; removed unused `datetime`/`timezone` imports; updated `ci/check_gates.py` to accept `--config` and `--metrics` flags.
+   - `llm-fine-tuning`: Trimmed duplicated §2 formatting/validation code to a pointer to `llm-data` (§4 & §6) and `scripts/prepare_dataset.py`; restored the Qwen3 `enable_thinking=False` rendering gotcha and EventBridge → Step Functions launch-and-release note.
+   - `data-pipelines`: Added `retry=retry_if_not_exception_type(ValidationError)` to `ingest_with_retry()` to stop retrying deterministic validation failures and duplicating DLQ entries; added a schema note distinguishing inline `contract:` YAML from flat `scripts/data_contract.py` YAML.
+4. **Stale skill names & `ARTIFACT_CONTRACT.md` paths:** Replaced all removed skill name references across `skills/ml-pipelines/references/REFERENCE.md`, `skills/ml-security/references/REFERENCE.md`, `skills/model-monitoring/references/REFERENCE.md` (including `data-validation` → `data-pipelines` at line 265), `skills/model-serving/references/REFERENCE.md`, `skills/model-training/references/REFERENCE.md`, and `skills/model-serving/scripts/serve_model.py:10`. Standardized cross-skill `ARTIFACT_CONTRACT.md` citations to `skills/ml-cicd/references/ARTIFACT_CONTRACT.md`.
+5. **Outdated tool/model references:**
+   - `llm-deployment`: Added **SGLang** as §2 and to the engine matrix, demoted TGI to legacy/maintenance mode, standardized examples on `Qwen/Qwen3-8B`, and fixed `--gpu-memory-utilization` flag typo.
+   - `model-serving` & `ml-cicd`: Updated TorchServe references to note archival/prefer Triton or BentoML, aligned Dockerfile to `python:3.12-slim`, and updated `llm-deployment` cross-references from TGI to SGLang.
+   - `ml-security`: Removed TensorFlow Privacy, Foolbox, and CleverHans from active guidance/frontmatter in favor of Opacus, IBM ART, and TorchAttacks.
+   - `llm-evaluation`, `observability`, `cost-optimization`: Removed EOL `gpt-5` from `observability` pricing and `cost-optimization` `ModelRouter`, updated `llm-evaluation` judges to `gpt-5-mini` (with frontier cross-family note referencing `claude-sonnet-5`/`claude-opus-5`), and updated `compute_perplexity` default from `gpt2` to `Qwen/Qwen3-0.6B`.
+   - `llm-guardrails`: Replaced `unitary/toxic-bert` with `unitary/unbiased-toxic-roberta` (plus `omni-moderation-latest` note) and added a sibling `config/rails.co` Colang flow example for NeMo Guardrails.
+   - `llm-agents`: Noted that AutoGen and Semantic Kernel were consolidated into Microsoft Agent Framework.
+   - `model-training`: Replaced `bert-base-uncased` with `answerdotai/ModernBERT-base`.
+6. **Filler trimmed / corrected:**
+   - `model-serving`: Streamed `batch_predict` via `pq.ParquetWriter` instead of accumulating chunks in memory; replaced the dead `import tensorrt as trt` stub with the `trtexec` CLI command.
+   - `llm-prompt-engineering`: Trimmed ~60 lines of textbook prompt literals from §1 and removed the naive `sanitize_user_input` blocklist filter in §4 while keeping delimiter/role separation.
+   - `llm-agents`: Replaced the linear `StateGraph` stub chain with a conditional-branch retry loop (and updated §5 HITL to match the refactored `AgentState`); trimmed CrewAI boilerplate by half.
+   - `llm-evaluation`: Replaced unimplemented loop wrappers in §4/§5 with direct CLI invocations of `scripts/safety_eval.py` and `scripts/evaluate_llm.py`.
+   - `llm-guardrails`: Condensed the naive regex/substring demo in §1 and §4 to a minimal `redact_pii` helper plus pointers to `scripts/guardrails_pipeline.py` and §3 framework integrations.
+   - `llm-rag`: Removed unused `UnstructuredHTMLLoader` import and updated `transform_query` to use `with_structured_output(ExpandedQueries)` instead of `json.loads`.
+
+### Verification
+- All 19 `skills/*/SKILL.md` files pass YAML frontmatter parsing, balanced code-fence checks, and `ast.parse()` across all Python code blocks (0 syntax errors).
+- `python3 -m py_compile skills/model-serving/scripts/serve_model.py` succeeds.
+- Zero stale removed skill names remain in `skills/` (only the markdown anchor `#4-data-validation-testing-patterns` and filenames/URLs/comments).
+
+### Intentionally Not Changed
+- **Model IDs for replacing `gpt-5`:** Used `claude-sonnet-5` / `claude-opus-5` / `gpt-5-mini` from the repo's verified 2026-07 pricing table rather than introducing unverified model IDs (`gpt-6-luna` / `claude-sonnet-5-6`) without confirmed pricing.
+- **`cost-optimization` dropped prose-to-code snippets** (`SemanticCache`, `compress_prompt`, `CostAwareLLMPipeline`, `distillation_loss`): Left concise because working implementations already live in `scripts/cache_manager.py`, `scripts/cost_optimizer.py`, and `scripts/model_compress.py`.
+- **`skills/llm-data/SKILL.md` / `llm-evaluation/scripts/` / `observability/scripts/`**: Kept existing working script defaults (`gpt-5-mini`) consistent with the repo pricing table.

@@ -1,11 +1,13 @@
 ---
 name: model-monitoring
 description: >
-  Monitor ML models in production and detect data, concept, and label drift. Covers Evidently 0.7+ reports and tests,
-  Whylogs profiling, statistical and multivariate drift detection (PSI, KS, chi-squared, Wasserstein, KL/JS, MMD,
-  domain classifier), performance monitoring, ground truth collection, Prometheus metrics, tiered alerting, and
-  automated retraining triggers. Use when setting up production ML monitoring, diagnosing degradation, detecting
-  distribution shifts, configuring alerts, or triggering retraining pipelines.
+  Monitor traditional/classical ML models in production and detect data, concept, and label drift. Covers
+  Evidently 0.7+ reports and tests, Whylogs profiling, statistical and multivariate drift detection (PSI, KS,
+  chi-squared, Wasserstein, KL/JS, MMD, domain classifier), performance monitoring, ground truth collection,
+  Prometheus ML metrics, tiered alerting, and automated retraining triggers. Use when setting up production
+  monitoring for non-LLM ML models, detecting distribution shifts, diagnosing metric decay, configuring
+  Prometheus alerts, or triggering retraining pipelines; for distributed tracing, SHAP/LIME explainability,
+  or LLM production monitoring/alerting, use `observability`.
 ---
 
 # Model Monitoring & Drift Detection

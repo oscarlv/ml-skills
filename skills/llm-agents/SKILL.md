@@ -153,38 +153,35 @@ llm = ChatOpenAI(model="gpt-5-mini")
 
 class AgentState(TypedDict):
     messages: Annotated[list, operator.add]
-    next_action: str
+    draft: str
+    passed: bool
+    attempts: int
 
-def researcher(state: AgentState) -> dict:
-    response = llm.invoke(
-        [{"role": "system", "content": "Research the topic thoroughly."}] + state["messages"]
+def generate(state: AgentState) -> dict:
+    resp = llm.invoke(
+        [{"role": "system", "content": "Answer concisely using the feedback if present."}]
+        + state["messages"]
     )
-    return {"messages": [response], "next_action": "analyze"}
+    return {"messages": [resp], "draft": resp.content, "attempts": state.get("attempts", 0) + 1}
 
-def analyzer(state: AgentState) -> dict:
-    response = llm.invoke(
-        [{"role": "system", "content": "Analyze the research findings."}] + state["messages"]
-    )
-    return {"messages": [response], "next_action": "write"}
+def check_quality(state: AgentState) -> dict:
+    ok = len(state["draft"].strip()) >= 40  # replace with rubric/LLM judge/tool verifier
+    return {"passed": ok}
 
-def writer(state: AgentState) -> dict:
-    response = llm.invoke(
-        [{"role": "system", "content": "Write a concise summary."}] + state["messages"]
-    )
-    return {"messages": [response], "next_action": "end"}
+def route_after_check(state: AgentState) -> str:
+    if state["passed"] or state["attempts"] >= 3:
+        return END
+    return "generate"
 
 workflow = StateGraph(AgentState)
-workflow.add_node("research", researcher)
-workflow.add_node("analyze", analyzer)
-workflow.add_node("write", writer)
-
-workflow.add_edge(START, "research")
-workflow.add_edge("research", "analyze")
-workflow.add_edge("analyze", "write")
-workflow.add_edge("write", END)
+workflow.add_node("generate", generate)
+workflow.add_node("check", check_quality)
+workflow.add_edge(START, "generate")
+workflow.add_edge("generate", "check")
+workflow.add_conditional_edges("check", route_after_check, {"generate": "generate", END: END})
 
 app = workflow.compile()
-result = app.invoke({"messages": [{"role": "user", "content": "Summarize MLOps trends"}]})
+result = app.invoke({"messages": [{"role": "user", "content": "Summarize MLOps trends"}], "attempts": 0})
 ```
 
 ## 3. Multi-Agent Orchestration (CrewAI)
@@ -192,51 +189,13 @@ result = app.invoke({"messages": [{"role": "user", "content": "Summarize MLOps t
 ```python
 from crewai import Agent, Task, Crew, Process
 
-researcher = Agent(
-    role="ML Research Analyst",
-    goal="Research the latest MLOps tools and best practices",
-    backstory="Expert ML engineer with deep knowledge of the MLOps ecosystem",
-    tools=[search_tool, web_scraper],
-    llm="gpt-5-mini",
-)
+researcher = Agent(role="ML Researcher", goal="Gather MLOps evidence", tools=[search_tool], llm="gpt-5-mini")
+writer = Agent(role="Tech Writer", goal="Draft concise summary", llm="gpt-5-mini")
 
-architect = Agent(
-    role="ML Systems Architect",
-    goal="Design scalable ML pipeline architectures",
-    backstory="Senior architect experienced in production ML platforms",
-    tools=[diagram_tool],
-    llm="gpt-5-mini",
-)
+research_task = Task(description="Research {topic}", expected_output="Tool comparison notes", agent=researcher)
+doc_task = Task(description="Write docs for {topic}", expected_output="Concise guide", agent=writer)
 
-writer = Agent(
-    role="Technical Writer",
-    goal="Create clear, actionable technical documentation",
-    backstory="Technical writer specialized in ML systems",
-    llm="gpt-5-mini",
-)
-
-research_task = Task(
-    description="Research current MLOps tooling for {topic}",
-    expected_output="Research report comparing available tools",
-    agent=researcher,
-)
-design_task = Task(
-    description="Design an architecture for {topic} using the research",
-    expected_output="Architecture document with component breakdown",
-    agent=architect,
-)
-doc_task = Task(
-    description="Write user-facing documentation based on the architecture",
-    expected_output="Clear, actionable documentation",
-    agent=writer,
-)
-
-crew = Crew(
-    agents=[researcher, architect, writer],
-    tasks=[research_task, design_task, doc_task],
-    process=Process.sequential,
-    verbose=True,
-)
+crew = Crew(agents=[researcher, writer], tasks=[research_task, doc_task], process=Process.sequential)
 result = crew.kickoff(inputs={"topic": "feature store implementation"})
 ```
 
@@ -290,7 +249,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 def sensitive_action(state: AgentState) -> dict:
     decision = interrupt({
         "question": "Approve this action?",
-        "action": state["next_action"],
+        "action": state["draft"],
     })
     if decision != "approve":
         return {"messages": [{"role": "assistant", "content": "Action cancelled by user."}]}
@@ -304,7 +263,7 @@ graph.add_edge("sensitive_action", END)
 app = graph.compile(checkpointer=InMemorySaver())
 config = {"configurable": {"thread_id": "t1"}}
 
-paused = app.invoke({"messages": [], "next_action": "delete_records"}, config=config)
+paused = app.invoke({"messages": [], "draft": "delete_records", "passed": False, "attempts": 0}, config=config)
 print(paused["__interrupt__"])  # payload sent to reviewer
 
 resumed = app.invoke(Command(resume="approve"), config=config)
@@ -328,7 +287,7 @@ resumed = app.invoke(Command(resume="approve"), config=config)
 
 ## References
 
-- [references/REFERENCE.md](references/REFERENCE.md) — Framework comparison matrix (LangGraph, CrewAI, AutoGen, Semantic Kernel, Haystack), Plan-and-Execute/LATS/Reflexion patterns, vector/episodic memory, code-execution isolation guidance, and failure-mode debugging.
+- [references/REFERENCE.md](references/REFERENCE.md) — Framework comparison matrix (LangGraph, CrewAI, Microsoft Agent Framework — which consolidated AutoGen and Semantic Kernel — and Haystack), Plan-and-Execute/LATS/Reflexion patterns, vector/episodic memory, code-execution isolation guidance, and failure-mode debugging.
 
 ## Related Skills
 

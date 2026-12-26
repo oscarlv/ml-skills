@@ -5,12 +5,12 @@ description: >
   BentoML 1.2+, Triton, ONNX Runtime, quantization, TensorRT, request batching, Docker containerization,
   Kubernetes/KServe autoscaling, and blue-green/canary/shadow/A-B rollout patterns. Use when building non-LLM
   inference APIs, optimizing tabular/vision/audio serving latency, or running batch scoring pipelines; for LLM
-  serving stacks (vLLM, TGI, Ollama), use `llm-deployment`.
+  serving stacks (vLLM, SGLang, Ollama), use `llm-deployment`.
 ---
 
 # Model Serving
 
-Expose trained traditional ML models as reliable, low-latency online APIs or scalable batch scoring jobs. For LLM-specific serving (vLLM, TGI, KV-cache, speculative decoding), use `llm-deployment`.
+Expose trained traditional ML models as reliable, low-latency online APIs or scalable batch scoring jobs. For LLM-specific serving (vLLM, SGLang, KV-cache, speculative decoding), use `llm-deployment`.
 
 ## When to Use
 
@@ -121,7 +121,7 @@ Stream Parquet record batches so only one chunk sits in memory at a time.
 
 ```python
 import joblib
-import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 
@@ -130,21 +130,25 @@ def batch_predict(model_path, input_path, output_path, batch_size=10000):
     parquet_file = pq.ParquetFile(input_path)
     total_rows = parquet_file.metadata.num_rows
 
-    results, processed = [], 0
-    for record_batch in parquet_file.iter_batches(batch_size=batch_size):
-        chunk = record_batch.to_pandas()
-        features = chunk.drop(columns=["id"], errors="ignore")
-        result = chunk[["id"]].copy() if "id" in chunk.columns else chunk.iloc[:, :0].copy()
-        result["prediction"] = model.predict(features)
-        if hasattr(model, "predict_proba"):
-            result["probability"] = model.predict_proba(features).max(axis=1)
-        results.append(result)
-        processed += len(chunk)
-        print(f"Processed {processed}/{total_rows}")
-
-    output = pd.concat(results, ignore_index=True)
-    output.to_parquet(output_path)
-    print(f"Saved {len(output)} predictions to {output_path}")
+    writer, processed = None, 0
+    try:
+        for record_batch in parquet_file.iter_batches(batch_size=batch_size):
+            chunk = record_batch.to_pandas()
+            features = chunk.drop(columns=["id"], errors="ignore")
+            result = chunk[["id"]].copy() if "id" in chunk.columns else chunk.iloc[:, :0].copy()
+            result["prediction"] = model.predict(features)
+            if hasattr(model, "predict_proba"):
+                result["probability"] = model.predict_proba(features).max(axis=1)
+            table = pa.Table.from_pandas(result, preserve_index=False)
+            if writer is None:
+                writer = pq.ParquetWriter(output_path, table.schema)
+            writer.write_table(table)
+            processed += len(chunk)
+            print(f"Processed {processed}/{total_rows}")
+    finally:
+        if writer is not None:
+            writer.close()
+    print(f"Saved {processed} predictions to {output_path}")
 ```
 
 ## 4. Inference Optimization
@@ -162,7 +166,7 @@ result = session.run(None, {input_name: input_data})
 quantize_dynamic("model.onnx", "model_quantized.onnx", weight_type=QuantType.QInt8)
 
 # NVIDIA TensorRT: compile ONNX -> TensorRT engine for max GPU throughput
-import tensorrt as trt
+# trtexec --onnx=model.onnx --saveEngine=model.plan --fp16
 ```
 
 ## 5. Request Batching
@@ -209,7 +213,7 @@ class BatchPredictor:
 ## 6. Docker & Kubernetes Deployment
 
 ```dockerfile
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 WORKDIR /app
 COPY requirements.txt .
@@ -307,10 +311,10 @@ spec:
 
 ## References
 
-- [references/REFERENCE.md](references/REFERENCE.md) — Serving framework comparison (FastAPI, BentoML, Triton, TorchServe, KServe, SageMaker), K8s manifests, autoscaling strategies, and MLflow registry loading patterns
+- [references/REFERENCE.md](references/REFERENCE.md) — Serving framework comparison (FastAPI, BentoML, Triton, KServe, SageMaker; TorchServe archived), K8s manifests, autoscaling strategies, and MLflow registry loading patterns
 
 ## Related Skills
 
 - **Upstream:** `ml-cicd` (deployment pipelines and model packaging per `skills/ml-cicd/references/ARTIFACT_CONTRACT.md`)
 - **Downstream:** `model-monitoring` (prediction logs, latency/error metrics), `observability` (tracing and explainability)
-- **See also:** `features` (low-latency online feature lookups at request time), `llm-deployment` (vLLM, TGI, Ollama, and GPU-specific LLM serving)
+- **See also:** `features` (low-latency online feature lookups at request time), `llm-deployment` (vLLM, SGLang, Ollama, and GPU-specific LLM serving)

@@ -5,8 +5,8 @@ description: >
   distillation, including adapter merging and managed training-job setup. Use when adapting
   a base model to a domain or task, aligning outputs with preference pairs, distilling a
   large teacher into a smaller student (including R1-style `<think>` reasoners), or debugging
-  PEFT/TRL/QLoRA training runs. General dataset curation belongs to `llm-data`, and serving
-  merged or quantized models belongs to `llm-deployment`.
+  PEFT/TRL/QLoRA training runs. General dataset curation belongs to `llm-data`, non-LLM distributed
+  training belongs to `model-training`, and serving merged or quantized models belongs to `llm-deployment`.
 ---
 
 # LLM Fine-Tuning
@@ -150,48 +150,9 @@ model = get_peft_model(model, lora_config)
 
 ## 2. Dataset Formatting and Validation
 
-Always apply the **base model's own chat template** so training and inference formatting match.
-For upstream deduplication, PII scrubbing, and general corpus curation, use `llm-data`.
+Always render training data with the **base model's own chat template** (`tokenizer.apply_chat_template(messages, tokenize=False)`) so training and inference formatting match exactly.
 
-```python
-def format_chat(example):
-    messages = [
-        {"role": "system", "content": "You are a helpful assistant."},
-        {"role": "user", "content": example["instruction"]},
-        {"role": "assistant", "content": example["response"]},
-    ]
-    return {"text": tokenizer.apply_chat_template(messages, tokenize=False)}
-
-# Alternative single-turn Alpaca format
-def format_alpaca(example):
-    if example.get("input"):
-        text = (
-            f"### Instruction:\n{example['instruction']}\n\n"
-            f"### Input:\n{example['input']}\n\n### Response:\n{example['output']}"
-        )
-    else:
-        text = f"### Instruction:\n{example['instruction']}\n\n### Response:\n{example['output']}"
-    return {"text": text}
-```
-
-Quick pre-flight sanity checks before launching a GPU run:
-
-```python
-import numpy as np
-
-def validate_training_data(dataset):
-    issues = []
-    empty = sum(1 for ex in dataset if not ex["response"].strip())
-    if empty:
-        issues.append(f"{empty} empty responses")
-    dupes = len(dataset) - len({ex["instruction"] for ex in dataset})
-    if dupes:
-        issues.append(f"{dupes} duplicate instructions")
-    lengths = [len(ex["response"].split()) for ex in dataset]
-    if lengths and np.std(lengths) / max(np.mean(lengths), 1e-9) > 2:
-        issues.append("High variance in response lengths")
-    return issues
-```
+For chat/Alpaca formatting helpers, deduplication, PII scrubbing, and data quality checks, use **`llm-data`** (§4 *Quality Assessment* and §6 *Formatting for Fine-Tuning*) or run `scripts/prepare_dataset.py` before launching a GPU job.
 
 ## 3. Preference Alignment (DPO)
 
@@ -354,8 +315,8 @@ Live-verified operational lessons for student eval (e.g., Qwen3-1.7B QLoRA on Sa
 - **Never pick epoch count from training loss** — evaluate the held-out set after epoch 1 before spending on epoch 2.
 - **Split GPU generation from CPU scoring** — write `generations.jsonl` incrementally so scoring bugs never waste GPU time.
 - **Use greedy decoding for the eval gate** (deterministic), unlike teacher generation (`temperature=0.6`).
-- **Suppress thinking on un-tuned reasoning baselines** (`enable_thinking=False`) and confirm the chat template actually honors the flag — otherwise an un-tuned model can exhaust the token budget inside `<think>` and artificially inflate distillation lift.
-- **Render eval prompts with the exact training chat template**, bound jobs with `max_train_seconds`, and launch-and-release long jobs rather than blocking an interactive session.
+- **Suppress thinking on un-tuned reasoning baselines** (`enable_thinking=False`) and confirm the chat template actually honors the flag (templates accept unknown Jinja vars in silence; on Qwen3, only `False` changes the rendering — `True` and absent are identical) — otherwise an un-tuned model can exhaust the token budget inside `<think>` and artificially inflate distillation lift.
+- **Render eval prompts with the exact training chat template**, bound jobs with `max_train_seconds`, and launch-and-release long jobs rather than blocking an interactive session (record the job name, exit, and let an EventBridge job-state rule resume a Step Functions task token on completion).
 - **Validate scorers with negative controls** (see `llm-evaluation`).
 
 ### Distillation Anti-Patterns

@@ -5,8 +5,9 @@ description: >
   GitHub Actions workflows with OIDC, MLflow 3.x aliases and model packaging (ONNX, TorchScript, SavedModel,
   joblib), lineage and model cards, SageMaker Pipelines (SDK v3) and Model Registry approval workflows,
   EventBridge deploy-on-approval automation, container build patterns, and rollback strategy. Use when building
-  ML CI/CD pipelines, registering or versioning models, promoting models dev->staging->prod, packaging model
-  artifacts, or setting up automated deployment and rollback.
+  git-triggered ML CI/CD workflows, registering or versioning models, promoting models dev->staging->prod,
+  packaging model artifacts, or setting up automated deployment and rollback; for DAG orchestration and
+  experiment tracking use `ml-pipelines`, and for pytest/behavioral test suites use `ml-testing`.
 ---
 
 # ML CI/CD & Model Registry
@@ -51,10 +52,15 @@ gates:
 
 ```python
 # ci/check_gates.py
-import json, sys, yaml
+import argparse, json, sys, yaml
 
-gates = yaml.safe_load(open("ci/gates.yaml"))["gates"]
-metrics = json.load(open("output/metrics.json"))
+parser = argparse.ArgumentParser()
+parser.add_argument("--config", default="ci/gates.yaml")
+parser.add_argument("--metrics", default="output/metrics.json")
+args = parser.parse_args()
+
+gates = yaml.safe_load(open(args.config))["gates"]
+metrics = json.load(open(args.metrics))
 
 failures = []
 if metrics["f1_weighted"] < gates["min_f1_weighted"]:
@@ -77,7 +83,7 @@ See [references/ARTIFACT_CONTRACT.md](references/ARTIFACT_CONTRACT.md) for the e
 | Format | Cross-Framework | Runtime / Target | Best For |
 |--------|-----------------|------------------|----------|
 | **ONNX** | Yes | ONNX Runtime (CPU/GPU/Edge) | Cross-platform portability |
-| **TorchScript** | No (PyTorch) | TorchServe, C++ runtime | Low-latency PyTorch serving |
+| **TorchScript** | No (PyTorch) | Triton, C++ runtime (TorchServe archived) | Low-latency PyTorch serving |
 | **SavedModel** | No (TF) | TF Serving, TF-TRT, TFLite | TensorFlow/mobile/edge |
 | **joblib** | No (sklearn/XGB/LGBM) | Python services | Simple tabular serving |
 
@@ -85,8 +91,8 @@ Always log input/output **signatures** and an `input_example`. In **MLflow 3.x**
 
 ```python
 import hashlib, joblib, mlflow, torch
-from datetime import datetime, timezone
 from mlflow.models.signature import infer_signature
+from mlflow.tracking import MlflowClient
 
 # MLflow 3.x logging with signature + registration
 signature = infer_signature(X_train, model.predict(X_train))
@@ -97,6 +103,16 @@ mlflow.sklearn.log_model(
     input_example=X_train[:5],
     registered_model_name="recommendation-model",
 )
+
+# Register an existing run and annotate metadata
+client = MlflowClient()
+result = mlflow.register_model(f"runs:/{run_id}/model", "recommendation-model")
+client.update_model_version(
+    name="recommendation-model",
+    version=result.version,
+    description="XGBoost model trained on user behavior data v2.1",
+)
+client.set_model_version_tag("recommendation-model", result.version, "dataset_version", "v2.1")
 
 # Content-hashed semantic version tag
 def generate_version(model_path, major=2, minor=1, patch=0):
@@ -110,6 +126,7 @@ torch.onnx.export(
     dynamic_axes={"input": {0: "batch_size"}, "output": {0: "batch_size"}},
 )
 torch.jit.script(pytorch_model).save("model.pt")
+tf_model.save("saved_model/")
 joblib.dump(model, "model.joblib")
 ```
 
@@ -119,6 +136,17 @@ Track data hash/source/row count, feature pipeline version, git commit/branch, a
 
 ```python
 from mlflow.tracking import MlflowClient
+
+def log_model_lineage(run_id, data_source, feature_pipeline):
+    with mlflow.start_run(run_id=run_id):
+        mlflow.set_tag("data.source", data_source)
+        mlflow.set_tag("data.version", compute_data_hash(data_source))
+        mlflow.set_tag("data.row_count", str(get_row_count(data_source)))
+        mlflow.set_tag("features.pipeline_version", feature_pipeline.version)
+        mlflow.set_tag("features.feature_count", str(len(feature_pipeline.features)))
+        mlflow.set_tag("code.git_commit", get_git_commit())
+        mlflow.set_tag("code.git_branch", get_git_branch())
+        mlflow.log_artifact("requirements.txt")
 
 def generate_model_card(model_name: str, version: str) -> str:
     client = MlflowClient()
@@ -328,6 +356,22 @@ Target a Lambda or Step Functions state machine that deploys the newly approved 
 - **Serving-level**: retain previous endpoint config/variant for instant traffic shift via canary/blue-green weights (see `model-serving`).
 - **Triggers**: auto-rollback only on unambiguous signals (5xx spike, latency SLO breach); page a human for quality/drift alarms from `model-monitoring`.
 - **Rehearse quarterly**: run `scripts/promote_model.py --dry-run` against the prior version in staging.
+
+```python
+def rollback_model(model_name: str, target_version: str | None = None):
+    """Roll back the @champion alias to a specific or immediately preceding version."""
+    client = MlflowClient()
+    current = client.get_model_version_by_alias(model_name, "champion")
+    if target_version is None:
+        versions = client.search_model_versions(f"name='{model_name}'")
+        earlier = [v for v in versions if int(v.version) < int(current.version)]
+        if not earlier:
+            raise ValueError("No earlier versions available for rollback")
+        target_version = max(earlier, key=lambda v: int(v.version)).version
+    client.set_registered_model_alias(model_name, "champion", target_version)
+    client.set_model_version_tag(model_name, current.version, "status", "rolled_back")
+    return target_version
+```
 
 ## Best Practices
 

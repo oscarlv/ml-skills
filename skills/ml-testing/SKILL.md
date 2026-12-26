@@ -3,9 +3,11 @@ name: ml-testing
 description: >
   Test traditional ML models, feature transforms, and data pipelines across the full ML testing pyramid.
   Covers Pandera data tests, model unit tests (shape, dtype, range, probability normalization, determinism),
-  behavioral tests (invariance, directional, minimum functionality), CI quality gates (thresholds, regression,
-  warmed-up p95 latency), pipeline integration and idempotency tests, property-based testing, and shadow
-  testing. Use when writing pytest suites for ML code, data contracts, or CI/CD promotion gates.
+  behavioral tests (invariance, directional, minimum functionality), quality-gate assertions (thresholds,
+  regression, warmed-up p95 latency), pipeline integration and idempotency tests, property-based testing,
+  and shadow testing. Use when writing pytest suites or behavioral/quality-gate assertions for classical ML
+  code; for YAML data contracts and ingestion gates use `data-pipelines`, for git-triggered CI/CD workflow
+  wiring and registry promotion use `ml-cicd`, and for LLM evaluation (RAGAS, LLM-as-judge) use `llm-evaluation`.
 ---
 
 # ML Testing
@@ -165,7 +167,7 @@ def test_pipeline_end_to_end_and_idempotent(tmp_path):
 3. **Warm up and measure p95 latency with `time.perf_counter()`** across ≥100 iterations.
 4. **Enforce strict holdout separation**—never tune or gate on training data.
 5. **Test serving endpoints, not just pickled objects**, and use synthetic data for edge cases (NaN, extremes, unseen categories).
-6. **Verify pipeline idempotency** and artifact existence/schemas against `ml-cicd`'s `ARTIFACT_CONTRACT.md`.
+6. **Verify pipeline idempotency** and artifact existence/schemas against `skills/ml-cicd/references/ARTIFACT_CONTRACT.md`.
 7. **Track test metrics over time** and verify tests actually fail when fed broken models/data.
 
 ## Scripts

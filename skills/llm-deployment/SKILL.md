@@ -1,10 +1,10 @@
 ---
 name: llm-deployment
 description: >
-  Deploy and serve large language models in production with vLLM, TGI, Ollama, llama.cpp, TensorRT-LLM,
+  Deploy and serve large language models in production with vLLM, SGLang, Ollama, llama.cpp, TensorRT-LLM,
   quantization (AWQ, FP8, GPTQ, GGUF), SSE streaming, Kubernetes GPU manifests, and SageMaker LMI endpoints.
   Use when serving LLMs, sizing GPU memory/KV cache, optimizing throughput/latency, or troubleshooting
-  LLM endpoints; for classical ML serving use model-serving.
+  LLM endpoints; for classical ML serving use `model-serving`.
 ---
 
 # LLM Deployment
@@ -16,7 +16,7 @@ stateless model serving.
 ## When to Use
 
 - Deploying an open-weight or fine-tuned LLM to GPU or local hardware
-- Choosing a serving engine (vLLM, TGI, Ollama, llama.cpp, TensorRT-LLM) or managed endpoint (Bedrock, SageMaker LMI)
+- Choosing a serving engine (vLLM, SGLang, Ollama, llama.cpp, TensorRT-LLM) or managed endpoint (Bedrock, SageMaker LMI)
 - Quantizing weights to reduce VRAM and increase throughput
 - Streaming token responses behind a FastAPI gateway
 - Configuring Kubernetes GPU deployments and health probes
@@ -26,10 +26,11 @@ stateless model serving.
 | Engine | Best For | Quantization | OpenAI API | Multi-GPU | Production |
 |---|---|---|---|---|---|
 | **vLLM** | Default production GPU serving | AWQ, GPTQ, FP8 | Yes | Tensor / Pipeline | Yes |
-| **TGI** | Hugging Face ecosystem workflows | AWQ, GPTQ, BnB | Partial (Messages) | Tensor | Yes |
+| **SGLang** | Prefix-heavy agents, structured outputs, high throughput | FP8, AWQ, GPTQ | Yes | Tensor / Data | Yes |
 | **Ollama** | Local dev & prototyping | GGUF | Yes | Layer split | Dev / small |
 | **llama.cpp** | CPU, edge, Apple Silicon | GGUF | Yes (server) | Layer/row split | Dev / edge |
 | **TensorRT-LLM** | Peak NVIDIA throughput | FP8, INT8, INT4 | Via Triton | Tensor / Pipeline | Yes |
+| **TGI** *(maintenance mode)* | Legacy HF deployments only | AWQ, GPTQ, BnB | Partial (Messages) | Tensor | Legacy |
 
 ## 1. vLLM Serving (Recommended for Production)
 
@@ -37,7 +38,7 @@ stateless model serving.
 from vllm import LLM, SamplingParams
 
 llm = LLM(
-    model="meta-llama/Llama-3.1-8B-Instruct",
+    model="Qwen/Qwen3-8B",
     tensor_parallel_size=1,
     gpu_memory_utilization=0.9,
     max_model_len=4096,
@@ -50,7 +51,7 @@ print(outputs[0].outputs[0].text)
 
 ```bash
 # OpenAI-compatible HTTP server (prefix caching enabled by default in V1)
-vllm serve meta-llama/Llama-3.1-8B-Instruct \
+vllm serve Qwen/Qwen3-8B \
     --tensor-parallel-size 1 \
     --gpu-memory-utilization 0.9 \
     --max-model-len 4096 \
@@ -59,32 +60,22 @@ vllm serve meta-llama/Llama-3.1-8B-Instruct \
 curl http://localhost:8000/v1/chat/completions \
     -H "Content-Type: application/json" \
     -d '{
-        "model": "meta-llama/Llama-3.1-8B-Instruct",
+        "model": "Qwen/Qwen3-8B",
         "messages": [{"role": "user", "content": "What is MLOps?"}],
         "temperature": 0.7,
         "max_tokens": 512
     }'
 ```
 
-## 2. Text Generation Inference (TGI)
+## 2. SGLang (Prefix-Heavy & Structured Serving)
+
+Hugging Face moved TGI into maintenance mode in late 2025; prefer **vLLM** or **SGLang** for new deployments.
 
 ```bash
-docker run --gpus all -p 8080:80 \
-    -v /data/models:/data \
-    ghcr.io/huggingface/text-generation-inference:latest \
-    --model-id meta-llama/Llama-3.1-8B-Instruct \
-    --quantize awq \
-    --max-input-tokens 2048 \
-    --max-total-tokens 4096 \
-    --max-batch-prefill-tokens 4096
-```
-
-```python
-from huggingface_hub import InferenceClient
-
-client = InferenceClient("http://localhost:8080")
-for token in client.text_generation("What is MLOps?", max_new_tokens=512, temperature=0.7, stream=True):
-    print(token, end="", flush=True)
+python -m sglang.launch_server \
+    --model-path Qwen/Qwen3-8B \
+    --port 30000 \
+    --tp 1
 ```
 
 ## 3. Ollama (Local Development)
@@ -142,7 +133,7 @@ The `vllm/vllm-openai` base image `ENTRYPOINT` already starts the OpenAI API ser
 ```dockerfile
 FROM vllm/vllm-openai:latest
 
-CMD ["--model", "meta-llama/Llama-3.1-8B-Instruct", \
+CMD ["--model", "Qwen/Qwen3-8B", \
      "--tensor-parallel-size", "1", \
      "--max-model-len", "4096", \
      "--port", "8000"]
@@ -205,7 +196,7 @@ class ChatRequest(BaseModel):
 async def chat_stream(request: ChatRequest):
     async def generate():
         stream = await client.chat.completions.create(
-            model="meta-llama/Llama-3.1-8B-Instruct",
+            model="Qwen/Qwen3-8B",
             messages=[{"role": "user", "content": request.message}],
             stream=True,
         )

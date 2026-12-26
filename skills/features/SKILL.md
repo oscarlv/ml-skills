@@ -23,9 +23,12 @@ Transform validated raw data into leak-free, reproducible features and serve the
 ## Architecture
 
 ```
-Feature Registry (schemas, metadata, lineage)
- ├── Offline Store (Parquet / BigQuery / Redshift) ──> Point-in-time training sets
- └── Online Store  (Redis / DynamoDB / Postgres)   ──> Low-latency serving (<10ms)
+Raw Data -> Feature Engineering (sklearn Pipeline / ColumnTransformer)
+                 |
+                 v
+           Feature Registry (schemas, metadata, lineage)
+            ├── Offline Store (Parquet / BigQuery / Redshift) ──> Point-in-time training sets
+            └── Online Store  (Redis / DynamoDB / Postgres)   ──> Low-latency serving (<10ms)
 ```
 
 ## 1. Feature Transformations
@@ -44,7 +47,6 @@ Feature Registry (schemas, metadata, lineage)
 ### Categorical, Text, Imputation & Dimensionality Reduction
 
 ```python
-import numpy as np
 from category_encoders import BinaryEncoder, HashingEncoder
 from sklearn.decomposition import PCA
 from sklearn.experimental import enable_iterative_imputer  # noqa: F401
@@ -179,10 +181,19 @@ entity_key_serialization_version: 3
 ```python
 # feature_repo/entities.py & features.py
 from datetime import timedelta
-from feast import Entity, FeatureView, Field
+from feast import Entity, FeatureView, Field, FileSource
 from feast.types import Float64, Int64, String
 
-user = Entity(name="user", join_keys=["user_id"], description="Unique user ID")
+user = Entity(
+    name="user",
+    join_keys=["user_id"],  # value_type=ValueType.* is deprecated in Feast
+    description="Unique user ID",
+)
+
+user_source = FileSource(
+    path="data/user_features.parquet",
+    timestamp_field="event_timestamp",
+)
 
 user_features = FeatureView(
     name="user_features",
@@ -194,7 +205,7 @@ user_features = FeatureView(
         Field(name="account_type", dtype=String),
         Field(name="login_count_7d", dtype=Int64),
     ],
-    source=user_source,
+    source=user_source,  # FileSource, BigQuerySource, PushSource, etc.
     online=True,
     tags={"team": "ml-platform", "version": "v2"},
 )
@@ -217,15 +228,29 @@ store.materialize_incremental(end_date=datetime.now())
 entity_df = pd.DataFrame({
     "user_id": [1, 2, 3],
     "event_timestamp": [datetime(2024, 1, 15)] * 3,
+    "target": [0, 1, 0],
 })
 train_df = store.get_historical_features(
     entity_df=entity_df,
-    features=["user_features:age", "user_features:lifetime_value"],
+    features=[
+        "user_features:age",
+        "user_features:lifetime_value",
+        "user_features:account_type",
+    ],
 ).to_df()
 
-# Low-latency online serving
+# Feed point-in-time store output into the §3 ColumnTransformer pipeline (assuming matching column names)
+X_train = train_df[["age", "lifetime_value", "account_type"]]
+y_train = train_df["target"]
+pipeline.fit(X_train, y_train)  # fits imputers/scalers/encoders on train split only
+
+# Low-latency online serving (reuse the exact fitted preprocessor artifact)
 online = store.get_online_features(
-    features=["user_features:age", "user_features:lifetime_value"],
+    features=[
+        "user_features:age",
+        "user_features:lifetime_value",
+        "user_features:account_type",
+    ],
     entity_rows=[{"user_id": 1}, {"user_id": 2}],
 ).to_dict()
 ```
@@ -275,8 +300,9 @@ def list_feature_catalog(store):
     ])
 
 
-# Requires a FeatureView backed by PushSource (applied via `feast apply`)
-def stream_to_feast(store, topic, push_source_name):
+# Requires a FeatureView backed by a PushSource (real-time ingestion source applied via `feast apply`):
+#   push_source = PushSource(name="user_push_source", batch_source=user_source)
+def stream_to_feast(store, topic, push_source_name="user_push_source"):
     consumer = Consumer({"bootstrap.servers": "localhost:9092", "group.id": "feature-ingestion"})
     consumer.subscribe([topic])
     while True:

@@ -267,7 +267,7 @@ per hour whether or not they receive traffic (Serverless does not).
 ## Serving from the Model Registry
 
 Serving should pull models from the registry, not from ad-hoc file copies — the registry
-is the single source of truth for "which version is production" (see the **model-registry**
+is the single source of truth for "which version is production" (see the **ml-cicd**
 skill for registration, promotion gates, and alias management).
 
 ### MLflow: load by alias
@@ -317,7 +317,7 @@ sm.create_model(
 ```
 
 Rollback in both systems is a registry operation (re-point the alias / re-approve the
-prior package), not a rebuild — see the model-registry skill's promotion workflow.
+prior package), not a rebuild — see the ml-cicd skill's promotion workflow.
 
 ## Further Reading
 

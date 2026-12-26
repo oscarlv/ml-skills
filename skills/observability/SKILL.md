@@ -6,6 +6,8 @@ description: >
   SHAP/LIME explainability, slice-based error and fairness analysis, LLM token/cost tracking, streaming latency
   (TTFT, TPS, E2E), user feedback loops, and hallucination/quality alerting. Use when debugging model outputs,
   explaining predictions, tracing ML/LLM pipelines, auditing fairness, or monitoring LLM latency and spend.
+  For statistical drift detection, Evidently/Whylogs profiling, Prometheus ML alerts, and retraining triggers,
+  use `model-monitoring`; for pricing, budgeting, ROI, and cost-reduction strategies, use `cost-optimization`.
 ---
 
 # ML & LLM Observability
@@ -84,10 +86,10 @@ import pandas as pd
 
 
 class LLMCostTracker:
-    # Per-1M-token reference pricing (re-verify against provider pricing pages)
+    # Per-1M-token reference pricing (re-verify against provider pricing pages; gpt-5 is legacy EOL 2026-12-11)
     PRICING = {
-        "gpt-5": {"input": 1.25, "output": 10.00},
         "gpt-5-mini": {"input": 0.25, "output": 2.00},
+        "gpt-4.1-mini": {"input": 0.40, "output": 1.60},
         "claude-opus-5": {"input": 5.00, "output": 25.00},
         "claude-sonnet-5": {"input": 3.00, "output": 15.00},
         "claude-haiku-4-5": {"input": 1.00, "output": 5.00},
@@ -326,10 +328,9 @@ intercept = exp.intercept[label]
 
 ## 4. Slice Analysis, Fairness & Quality Feedback
 
+### 4.1 Classic ML: Slice Analysis & Fairness Metrics
+
 ```python
-from collections import Counter
-from datetime import datetime, timezone
-from statistics import mean
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, recall_score
 
@@ -374,11 +375,29 @@ def compute_fairness_metrics(y_true, y_pred, sensitive_attr):
     metrics["fpr_gap"] = max(fprs) - min(fprs)
     metrics["equalized_odds_gap"] = max(metrics["equal_opportunity_gap"], metrics["fpr_gap"])
     return metrics
+```
+
+### 4.2 LLM: User Feedback Loop
+
+```python
+from collections import Counter
+from datetime import datetime, timezone
+from statistics import mean
 
 
 class FeedbackCollector:
     def __init__(self, storage):
         self.storage = storage
+
+    def log_interaction(self, trace_id, query, response, metadata=None):
+        self.storage.save({
+            "trace_id": trace_id,
+            "query": query,
+            "response": response,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "metadata": metadata,
+            "feedback": None,
+        })
 
     def add_feedback(self, trace_id, rating, comment=None):
         rec = self.storage.get(trace_id)
@@ -391,16 +410,19 @@ class FeedbackCollector:
 
     def quality_report(self, start_date, end_date):
         records = self.storage.query(start_date=start_date, end_date=end_date)
-        rated = [r["feedback"]["rating"] for r in records if r["feedback"]]
+        with_feedback = [r for r in records if r["feedback"]]
+        ratings = [r["feedback"]["rating"] for r in with_feedback]
         return {
             "total_interactions": len(records),
-            "feedback_rate": len(rated) / max(len(records), 1),
-            "avg_rating": mean(rated) if rated else None,
-            "rating_distribution": dict(Counter(rated)),
+            "feedback_rate": len(with_feedback) / max(len(records), 1),
+            "avg_rating": mean(ratings) if ratings else None,
+            "rating_distribution": dict(Counter(ratings)),
         }
 ```
 
-## 5. LLM Alerting Rules
+## 5. LLM-Only Alerting Rules
+
+> **Scope note:** These alerts cover LLM-specific telemetry (TTFT, daily token spend, judge quality score, rate limits). For classical ML accuracy/latency/volume alerts and Prometheus rules, use `model-monitoring`.
 
 ```yaml
 # llm_alerts.yaml

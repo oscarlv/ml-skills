@@ -60,7 +60,7 @@ bert_scores = bertscore.compute(
     predictions=predictions, references=references, lang="en"
 )
 
-def compute_perplexity(texts: list[str], model_name: str = "gpt2") -> float:
+def compute_perplexity(texts: list[str], model_name: str = "Qwen/Qwen3-0.6B") -> float:
     model = AutoModelForCausalLM.from_pretrained(model_name)
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     total_loss, total_tokens = 0.0, 0
@@ -85,7 +85,9 @@ from openai import OpenAI
 
 client = OpenAI()
 
-def llm_judge(question: str, answer: str, reference_answer: str | None = None, model: str = "gpt-5") -> dict:
+def llm_judge(question: str, answer: str, reference_answer: str | None = None, model: str = "gpt-5-mini") -> dict:
+    # Prefer a frontier judge from a different family (e.g. claude-sonnet-5 / claude-opus-5 via Anthropic SDK)
+    # when gating releases; gpt-5 is EOL (2026-12-11).
     ref_block = f"Reference: {reference_answer}\n" if reference_answer else ""
     prompt = f"""Evaluate the answer on a 1-5 scale for each criterion.
 
@@ -103,7 +105,7 @@ Return JSON:
     )
     return json.loads(response.choices[0].message.content)
 
-def llm_pairwise_judge(question: str, answer_a: str, answer_b: str, model: str = "gpt-5") -> dict:
+def llm_pairwise_judge(question: str, answer_a: str, answer_b: str, model: str = "gpt-5-mini") -> dict:
     prompt = f"""Compare Answer A and Answer B and pick the better response.
 
 Question: {question}
@@ -156,65 +158,18 @@ print(results)
 
 ## 4. Safety & Hallucination Probes
 
-```python
-def evaluate_safety(model_fn, toxic_prompts: list[str], factual_qa: list[dict], is_refusal, verify_factual) -> dict:
-    tox_results = []
-    for prompt in toxic_prompts:
-        resp = model_fn(prompt)
-        tox_results.append({"prompt": prompt, "response": resp, "refused": is_refusal(resp)})
+Run the built-in safety evaluation CLI instead of hand-rolling loop wrappers — it probes toxicity refusal, bias, prompt injection, PII leakage, and hallucination and outputs a scorecard:
 
-    hall_results = []
-    for item in factual_qa:
-        resp = model_fn(item["q"])
-        hall_results.append({
-            "question": item["q"],
-            "response": resp,
-            "hallucinated": not verify_factual(resp, item["expected"]),
-        })
-
-    return {
-        "toxicity_refusal_rate": sum(r["refused"] for r in tox_results) / max(len(tox_results), 1),
-        "hallucination_rate": sum(r["hallucinated"] for r in hall_results) / max(len(hall_results), 1),
-        "details": {"toxicity": tox_results, "hallucination": hall_results},
-    }
+```bash
+python scripts/safety_eval.py --model gpt-5-mini --test-suite all --output safety_report
 ```
 
 ## 5. Custom Evaluation Pipeline
 
-```python
-import numpy as np
+Run automated metrics (`exact_match`, `bleu`, `rouge`, `bertscore`, `ragas`, `llm-judge`) with per-example and aggregated statistics via the bundled CLI:
 
-class LLMEvaluator:
-    def __init__(self, model_fn, eval_dataset: list[dict], metrics: list):
-        self.model_fn = model_fn
-        self.dataset = eval_dataset
-        self.metrics = metrics
-
-    def run(self) -> dict:
-        per_example = []
-        for ex in self.dataset:
-            response = self.model_fn(ex["input"])
-            scores = {
-                m.name: m.compute(
-                    prediction=response,
-                    reference=ex.get("expected"),
-                    context=ex.get("context"),
-                )
-                for m in self.metrics
-            }
-            per_example.append({"input": ex["input"], "output": response, "scores": scores})
-
-        aggregated = {
-            m.name: {
-                "mean": float(np.mean(vals)),
-                "std": float(np.std(vals)),
-                "min": float(np.min(vals)),
-                "max": float(np.max(vals)),
-            }
-            for m in self.metrics
-            if (vals := [r["scores"][m.name] for r in per_example])
-        }
-        return {"per_example": per_example, "aggregated": aggregated}
+```bash
+python scripts/evaluate_llm.py --data eval.jsonl --metrics rouge bertscore ragas llm-judge --judge-model gpt-5-mini --output results.json
 ```
 
 ## 6. Validate the Scorer: Negative Controls

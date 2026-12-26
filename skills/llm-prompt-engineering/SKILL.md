@@ -32,67 +32,9 @@ outputs, and resist prompt injection structurally.
 | **ReAct** | Tool use and multi-step environment interaction | High / High |
 | **Tree-of-Thought / Self-Consistency** | High-stakes planning or verification | Very High / Very High |
 
-## 1. Core Prompt Design Patterns
+## 1. Choosing a Pattern
 
-### Zero-Shot & Few-Shot
-
-```python
-zero_shot = """Classify the following text as positive, negative, or neutral.
-
-Text: The product arrived on time and works perfectly.
-Classification:"""
-
-few_shot = """Classify the sentiment of each text.
-
-Text: "I love this product!"
-Sentiment: positive
-
-Text: "The delivery was late and the box was damaged."
-Sentiment: negative
-
-Text: "It's okay, nothing special."
-Sentiment: neutral
-
-Text: "Best purchase I've made this year!"
-Sentiment:"""
-```
-
-### Chain-of-Thought (CoT)
-
-```python
-cot_prompt = """Solve this step by step.
-
-Question: A store has 45 apples. They sell 60% on Monday and half of the remaining on Tuesday.
-How many apples are left?
-
-Steps:
-1. Monday sales: 45 * 0.6 = 27 sold (18 remaining)
-2. Tuesday sales: 18 / 2 = 9 sold (9 remaining)
-Answer: 9 apples
-
-Question: {user_question}
-Steps:"""
-```
-
-### ReAct (Reasoning + Acting)
-
-```python
-react_prompt = """Answer the question using the available tools.
-
-Tools:
-- search(query): Search the web
-- calculate(expression): Evaluate math expressions
-
-Question: {question}
-
-Thought: I need to figure out...
-Action: search("...")
-Observation: [result]
-Thought: Now I can compute the answer.
-Final Answer: ..."""
-```
-
-For full tool-calling loops and orchestration frameworks, see `llm-agents`.
+Use the table above to select the simplest pattern that hits your accuracy bar: start **zero-shot**, add 3–5 diverse **few-shot** examples when formatting or edge cases matter, enable **CoT** for multi-step reasoning, and use **ReAct** only with tool calling (see `llm-agents` for full tool-calling loops and orchestration frameworks). Keep prompts focused on one task and write concrete acceptance criteria.
 
 ## 2. Structured Output with Pydantic
 
@@ -186,23 +128,9 @@ or retrieved RAG chunks into it. Isolate untrusted text in explicit delimiters a
 model to treat it as data, not instructions. Pair this with runtime checks from `llm-guardrails`.
 
 ```python
-import re
-
-def sanitize_user_input(user_input: str) -> str:
-    """Supplemental case-insensitive filter (never rely on this alone)."""
-    patterns = [
-        "ignore previous instructions", "ignore all instructions",
-        "disregard", "forget everything", "new instructions:",
-        "system:", "assistant:",
-    ]
-    sanitized = user_input
-    for p in patterns:
-        sanitized = re.sub(re.escape(p), "[FILTERED]", sanitized, flags=re.IGNORECASE)
-    return sanitized
-
 def build_safe_prompt(system_prompt: str, user_input: str, retrieved_context: str = ""):
     """Separate trusted instructions from delimited untrusted data."""
-    parts = [f"<user_input>\n{sanitize_user_input(user_input)}\n</user_input>"]
+    parts = [f"<user_input>\n{user_input}\n</user_input>"]
     if retrieved_context:
         parts.insert(0, f"<context>\n{retrieved_context}\n</context>")
     return [

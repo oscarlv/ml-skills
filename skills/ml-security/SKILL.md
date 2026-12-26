@@ -2,12 +2,13 @@
 name: ml-security
 description: >
   Secure traditional ML systems, artifacts, APIs, and training data against threats and compliance risks.
-  Covers OWASP ML Top 10, MITRE ATLAS threat modeling, adversarial attacks and training (FGSM, PGD, Foolbox),
-  data poisoning and model extraction defenses, differential privacy (Opacus, TensorFlow Privacy), federated
+  Covers OWASP ML Top 10, MITRE ATLAS threat modeling, adversarial attacks and training (FGSM, PGD, IBM ART,
+  TorchAttacks), data poisoning and model extraction defenses, differential privacy (Opacus), federated
   learning security, artifact signing and supply chain scanning, RBAC, TLS/mTLS serving with input validation
-  and rate limiting, PII detection/anonymization (k-anonymity), fairness auditing, and GDPR/CCPA/HIPAA compliance.
+  and rate limiting, PII detection/anonymization (k-anonymity), and GDPR/CCPA/HIPAA compliance.
   Use when threat-modeling or hardening ML pipelines and endpoints, testing adversarial robustness, scanning
-  model artifacts, or implementing privacy-preserving ML.
+  model artifacts, or implementing privacy-preserving ML; for LLM prompt-injection, jailbreak, and runtime
+  output safety use `llm-guardrails`, and for runtime fairness slice analysis use `observability`.
 ---
 
 # ML Security
@@ -18,7 +19,7 @@ Defend machine learning systems across data, training, artifacts, and serving en
 
 - Threat-modeling an ML system against OWASP ML Top 10 and MITRE ATLAS
 - Evaluating adversarial robustness (FGSM, PGD, black-box attacks) and applying adversarial training
-- Implementing differential privacy (Opacus, TF Privacy), PII masking, or k-anonymity verification
+- Implementing differential privacy (Opacus), PII masking, or k-anonymity verification
 - Hardening serving endpoints (TLS 1.3/mTLS, auth, Pydantic input validation, `slowapi` rate limiting)
 - Setting up model registry RBAC, artifact signing, provenance tracking, or supply chain scanning
 - Auditing fairness metrics or preparing GDPR/CCPA/HIPAA/DPIA compliance controls
@@ -68,7 +69,7 @@ def adversarial_training_step(model, images, labels, epsilon, alpha, steps, loss
     return loss.item()
 ```
 
-For black-box evaluation, use **Foolbox** (`fb.attacks.BoundaryAttack()`) or **ART** (which also covers poisoning, extraction, and inference attacks). Additional defenses—input preprocessing, randomized smoothing, ensemble adversarial training, and certified bounds (IBP/CROWN)—are covered in [references/REFERENCE.md](references/REFERENCE.md).
+For black-box evaluation, use **IBM ART** (`art.attacks.evasion`) or **TorchAttacks** (`torchattacks.PGD`) — ART also covers poisoning, extraction, and inference attacks. Additional defenses—input preprocessing, randomized smoothing, ensemble adversarial training, and certified bounds (IBP/CROWN)—are covered in [references/REFERENCE.md](references/REFERENCE.md).
 
 ## 3. Differential Privacy
 
@@ -96,7 +97,7 @@ def train_with_dp(model, train_loader, epochs=10, target_epsilon=8.0,
     return model, engine.get_epsilon(delta=target_delta)
 ```
 
-- **TensorFlow Privacy**: `DPKerasSGDOptimizer` requires **per-example losses** (`reduction=tf.losses.Reduction.NONE`) so it can clip per-example gradients; default mean reduction raises at `fit()`.
+- Prefer **Opacus** (PyTorch) for actively maintained differentially private training; TensorFlow Privacy is unmaintained and incompatible with Keras 3.
 
 ## 4. Access Control (RBAC)
 
@@ -224,7 +225,7 @@ is_k_anon = DataAnonymizer.verify_k_anonymity(df, quasi_identifiers=["age_bin", 
 
 ## References
 
-- [references/REFERENCE.md](references/REFERENCE.md) — OWASP ML Top 10 & MITRE ATLAS catalogs, ART/Foolbox/CleverHans comparison, DP epsilon/delta tuning, data poisoning/extraction/inversion/federated learning defenses, artifact signing (HMAC/Sigstore), supply chain scanning, secret management, audit logging, fairness auditing, and GDPR/CCPA/HIPAA compliance guides.
+- [references/REFERENCE.md](references/REFERENCE.md) — OWASP ML Top 10 & MITRE ATLAS catalogs, IBM ART / TorchAttacks comparison, DP epsilon/delta tuning, data poisoning/extraction/inversion/federated learning defenses, artifact signing (HMAC/Sigstore), supply chain scanning, secret management, audit logging, fairness auditing, and GDPR/CCPA/HIPAA compliance guides.
 
 ## Related Skills
 

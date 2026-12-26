@@ -2,11 +2,12 @@
 name: cost-optimization
 description: >
   Optimize and estimate costs across both ML infrastructure and LLM APIs. Covers GPU selection and pricing
-  (T4 through H200), spot/preemptible fault-tolerant training, mixed precision, gradient accumulation, model
-  compression (quantization, pruning, distillation, ONNX Runtime), batch vs real-time serving, auto-scaling,
-  LLM model routing, provider prompt caching, semantic caching, prompt compression, Batch APIs, and FinOps
-  budgeting. Use when estimating or reducing ML training/inference or LLM API spend, selecting GPUs or models
-  for a budget, or designing cost-aware ML/LLM architectures.
+  (T4 through H200), spot/preemptible fault-tolerant training, cost-oriented compression trade-offs, batch vs
+  real-time serving economics, LLM model routing, provider prompt caching ROI, semantic caching, prompt
+  compression economics, Batch APIs, and FinOps budgeting. Use when estimating or reducing ML training/inference
+  or LLM API spend, selecting GPUs or model tiers for a budget, or designing cost-aware ML/LLM architectures.
+  For live token/spend telemetry use `observability`; for prompt authoring use `llm-prompt-engineering`; for
+  training-loop mechanics use `model-training`; for serving stack deployment use `model-serving`.
 ---
 
 # Cost Optimization
@@ -102,6 +103,9 @@ class SpotInstanceCheckpointer:
         torch.save(ckpt, os.path.join(self.checkpoint_dir, "checkpoint_latest.pt"))
         self.last_save = time.time()
 
+    def should_checkpoint(self):
+        return (time.time() - self.last_save) >= self.interval
+
 def watch_ec2_spot_interruption(checkpointer, poll_seconds=5):
     def _token():
         req = urllib.request.Request(
@@ -139,10 +143,12 @@ def watch_ec2_spot_interruption(checkpointer, poll_seconds=5):
 import torch
 from torch.amp import autocast, GradScaler
 
-scaler = GradScaler("cuda")
+use_bf16 = True  # BF16 on A100/H100 (no GradScaler needed); set False for FP16 on T4/V100
+amp_dtype = torch.bfloat16 if use_bf16 else torch.float16
+scaler = GradScaler("cuda", enabled=not use_bf16)
 accum_steps = 8
 for i, batch in enumerate(dataloader):
-    with autocast("cuda", dtype=torch.bfloat16):  # or float16 on T4/V100
+    with autocast("cuda", dtype=amp_dtype):
         loss = criterion(model(batch["x"]), batch["y"]) / accum_steps
     scaler.scale(loss).backward()
     if (i + 1) % accum_steps == 0:
@@ -220,7 +226,7 @@ Route simple tasks (extract/classify/summarize/translate) to small models and ch
 class ModelRouter:
     MODELS = {
         "reasoning": "claude-opus-5",
-        "complex": "gpt-5",
+        "complex": "claude-sonnet-5",
         "simple": "gpt-5-mini",
     }
     REASONING_MARKERS = ("prove", "derive", "step by step", "step-by-step", "root cause", "plan a migration")
@@ -255,7 +261,8 @@ def submit_batch(requests, model="gpt-5-mini", path="batch_input.jsonl"):
                 "body": {"model": model, "messages": req["messages"]},
             }) + "\n")
     client = OpenAI()
-    uploaded = client.files.create(file=open(path, "rb"), purpose="batch")
+    with open(path, "rb") as fh:
+        uploaded = client.files.create(file=fh, purpose="batch")
     return client.batches.create(
         input_file_id=uploaded.id, endpoint="/v1/chat/completions", completion_window="24h"
     ).id
@@ -290,7 +297,7 @@ def submit_batch(requests, model="gpt-5-mini", path="batch_input.jsonl"):
 
 - **`model-training`** — Mixed precision, distributed training, and GPU memory levers in training loops.
 - **`model-serving`** — Dynamic batching, auto-scaling, and right-sizing production ML endpoints.
-- **`llm-deployment`** — Self-hosted LLM quantization and serving throughput optimization (vLLM/TGI/llama.cpp).
+- **`llm-deployment`** — Self-hosted LLM quantization and serving throughput optimization (vLLM/SGLang/llama.cpp).
 - **`llm-fine-tuning`** — Distilling or fine-tuning small specialized models to replace expensive frontier API calls.
 - **`llm-prompt-engineering`** — Prefix stability, prompt structure, and context budgeting.
 - **`model-monitoring`** / **`observability`** — Utilization, token usage, latency, and spend telemetry driving right-sizing.

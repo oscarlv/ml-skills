@@ -86,7 +86,7 @@ snapshot.save_html("prediction_drift_report.html")
 | 0.2 - 0.5 | Significant shift            | Retrain, root cause analysis        |
 | > 0.5     | Severe distribution change   | Immediate investigation, fallback   |
 
-Note: 0.1/0.2 is the credit-risk industry convention (used consistently with the model-drift-detection skill); some references use 0.25 as the "significant" cutoff. Pick one convention and apply it uniformly.
+Note: 0.1/0.2 is the credit-risk industry convention (used consistently with the model-monitoring skill); some references use 0.25 as the "significant" cutoff. Pick one convention and apply it uniformly.
 
 ```yaml
 # Alert configuration example
@@ -206,7 +206,7 @@ Stream critical operational metrics (latency, errors, volume). Batch deeper stat
 ## Production Runbooks
 
 Concrete incident playbooks wired to this repo's scripts. Severity levels follow the
-Tiered Alerting table above; rollback always means the model-registry skill's alias flip
+Tiered Alerting table above; rollback always means the ml-cicd skill's alias flip
 (`registry_manager.py --action promote --alias champion --version <previous>`), which
 re-points serving without a redeploy.
 
@@ -216,7 +216,7 @@ re-points serving without a redeploy.
 drift = High; PSI > 0.5 = Critical.
 
 **Triage**
-1. Confirm and localize with the model-drift-detection skill:
+1. Confirm and localize with the model-monitoring skill:
    `python detect_drift.py --reference ref.parquet --current current.parquet --tests psi ks`
    — which features, how far over threshold?
 2. Rule out data-quality causes first (missing-value spike, schema change, volume anomaly) —
@@ -262,7 +262,7 @@ Client-side 400s → notify the upstream team; do not "fix" by loosening input v
 volume anomaly +/- 30% = Medium.
 
 **Triage**
-1. Quantify: run `monitor_model.py` (or the data-validation skill's `validate_data.py`)
+1. Quantify: run `monitor_model.py` (or the data-pipelines skill's `validate_data.py`)
    on the current window — which columns, what violation type, since when?
 2. Check the ingestion layer: upstream schema migration, late-arriving partition, source
    outage, or a new client version sending different payloads.

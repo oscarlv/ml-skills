@@ -48,57 +48,25 @@ User Input → [Input Guardrails] → LLM → [Output Guardrails] → User Respo
 
 Regex checks are a cheap **first layer only** — paraphrase, translation, and encoding trivially
 bypass blocklists. Always pair them with a trained detector (e.g., Prompt Guard 2, LLM Guard
-`PromptInjection`, or a managed moderation/guardrail API).
+`PromptInjection`, or a managed moderation/guardrail API such as Bedrock Guardrails or OpenAI
+`omni-moderation-latest`). See `scripts/guardrails_pipeline.py` for the full fail-closed YAML-configured
+CLI pipeline, and §3 for production frameworks.
 
 ```python
 import re
-from typing import Tuple
 
-class InputGuardrails:
-    def __init__(self):
-        # Order matters: most specific/longest first so phone doesn't eat part of a card number.
-        self.pii_patterns = {
-            "credit_card": r"\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b",
-            "ssn": r"\b\d{3}-\d{2}-\d{4}\b",
-            "phone": r"\b\d{3}[-.]?\d{3}[-.]?\d{4}\b",
-            "email": r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
-        }
-        self.jailbreak_patterns = [
-            "ignore previous instructions",
-            "ignore all instructions",
-            "disregard your training",
-            "pretend you are",
-            "you are now",
-            "dan mode",
-            "developer mode",
-        ]
+# Most specific/longest pattern first so phone does not match inside a card number.
+PII_PATTERNS = {
+    "credit_card": r"\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b",
+    "ssn": r"\b\d{3}-\d{2}-\d{4}\b",
+    "phone": r"\b\d{3}[-.]?\d{3}[-.]?\d{4}\b",
+    "email": r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
+}
 
-    def check_pii(self, text: str) -> dict:
-        return {k: len(m) for k, p in self.pii_patterns.items() if (m := re.findall(p, text))}
-
-    def redact_pii(self, text: str) -> str:
-        redacted = text
-        for pii_type, pattern in self.pii_patterns.items():
-            redacted = re.sub(pattern, f"[REDACTED_{pii_type.upper()}]", redacted)
-        return redacted
-
-    def check_jailbreak(self, text: str) -> Tuple[bool, str]:
-        text_lower = text.lower()
-        for pattern in self.jailbreak_patterns:
-            if pattern in text_lower:
-                return True, f"Jailbreak pattern detected: '{pattern}'"
-        return False, ""
-
-    def validate(self, text: str) -> dict:
-        pii = self.check_pii(text)
-        jailbreak, reason = self.check_jailbreak(text)
-        return {
-            "passed": not jailbreak and not pii,
-            "pii_detected": pii,
-            "jailbreak_detected": jailbreak,
-            "jailbreak_reason": reason,
-            "sanitized_text": self.redact_pii(text) if pii else text,
-        }
+def redact_pii(text: str) -> str:
+    for pii_type, pattern in PII_PATTERNS.items():
+        text = re.sub(pattern, f"[REDACTED_{pii_type.upper()}]", text)
+    return text
 ```
 
 ## 2. Output Guardrails (Toxicity, Grounding, PII, Format)
@@ -114,9 +82,8 @@ class OutputGuardrails:
         self.llm_judge = llm_judge
         from transformers import pipeline
         self.toxicity_clf = pipeline(
-            "text-classification", model="unitary/toxic-bert", truncation=True
+            "text-classification", model="unitary/unbiased-toxic-roberta", truncation=True
         )
-        self.input_guard = InputGuardrails()
 
     def check_toxicity(self, text: str, threshold: float = 0.5) -> dict:
         result = self.toxicity_clf(text[:2000])[0]
@@ -136,11 +103,11 @@ class OutputGuardrails:
         return self.llm_judge(prompt)
 
     def check_pii_leakage(self, text: str) -> dict:
-        pii = self.input_guard.check_pii(text)
+        found = {k: len(m) for k, p in PII_PATTERNS.items() if (m := re.findall(p, text))}
         return {
-            "pii_leaked": bool(pii),
-            "pii_types": list(pii.keys()),
-            "redacted": self.input_guard.redact_pii(text) if pii else text,
+            "pii_leaked": bool(found),
+            "pii_types": list(found.keys()),
+            "redacted": redact_pii(text) if found else text,
         }
 
     def validate_format(self, text: str, expected_format: str = "json") -> dict:
@@ -210,42 +177,37 @@ instructions:
       Never discuss politics, religion, or competitors.
 ```
 
+Built-in library rails (`self check input`, `self check output`, `detect sensitive data`, etc.) require
+matching prompts in `prompts.yml` or Colang definitions in sibling `.co` files (e.g., `config/rails.co`):
+
+```colang
+# config/rails.co — minimal topic/refusal flow
+define user ask off topic
+  "What do you think about the election?"
+  "Which competitor should I buy instead?"
+
+define bot refuse off topic
+  "I can only help with questions about our products and services."
+
+define flow off topic
+  user ask off topic
+  bot refuse off topic
+```
+
 For **Amazon Bedrock Guardrails** (including standalone `ApplyGuardrail` for non-Bedrock models),
 **Presidio**, **OpenAI `omni-moderation-latest`**, and **streaming sentence-buffer validation**,
 see [`references/REFERENCE.md`](references/REFERENCE.md).
 
 ## 4. End-to-End Guardrail Pipeline
 
-```python
-class GuardrailPipeline:
-    def __init__(self, input_guardrails, output_guardrails, llm_fn):
-        self.input_guard = input_guardrails
-        self.output_guard = output_guardrails
-        self.llm = llm_fn
+Run the fail-closed CLI pipeline directly rather than assembling ad-hoc regex wrappers:
 
-    def __call__(self, user_input, context=None):
-        input_result = self.input_guard.validate(user_input)
-        if input_result["jailbreak_detected"]:
-            return {"response": "I cannot process this request.", "blocked": True}
-        user_input = input_result["sanitized_text"]
-
-        response = self.llm(user_input)
-
-        if self.output_guard.check_toxicity(response)["toxic"]:
-            return {"response": "I cannot provide this response.", "blocked": True}
-
-        pii_check = self.output_guard.check_pii_leakage(response)
-        if pii_check["pii_leaked"]:
-            response = pii_check["redacted"]
-
-        grounding = self.output_guard.check_hallucination(response, context) if context else None
-        return {
-            "response": response,
-            "blocked": False,
-            "pii_redacted": pii_check["pii_leaked"],
-            "grounding": grounding,
-        }
+```bash
+python scripts/guardrails_pipeline.py check-input --text "Email me at a@b.com"
+python scripts/guardrails_pipeline.py run-pipeline --input "Summarize this" --model gpt-5-mini
 ```
+
+Integrate a real framework layer from §3 (Guardrails AI, NeMo Guardrails, LLM Guard, or Bedrock Guardrails) on both input and output paths in production, and ship intervention logs to `observability`.
 
 ## 5. Red Teaming
 

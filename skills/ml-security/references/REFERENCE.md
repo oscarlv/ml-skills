@@ -205,7 +205,7 @@ to degrade model accuracy in production.
 **Mitigations**:
 - Feature validation in serving pipeline
 - Statistical tests comparing training vs. serving distributions
-- Model monitoring and drift detection (see model-drift-detection skill)
+- Model monitoring and drift detection (see model-monitoring skill)
 
 ---
 

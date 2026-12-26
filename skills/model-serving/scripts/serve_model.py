@@ -7,7 +7,7 @@ Usage:
     python serve_model.py --model-path model.joblib --framework sklearn \
         --model-b-path model_v2.joblib --ab-ratio 0.2
 
-    # Serve straight from the MLflow Model Registry (see model-registry skill)
+    # Serve straight from the MLflow Model Registry (see ml-cicd skill)
     python serve_model.py --model-uri "models:/fraud-detector@champion"
     python serve_model.py --model-uri "runs:/abc123def456/model"
 """
